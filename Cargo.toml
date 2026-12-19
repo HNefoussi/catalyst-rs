@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/catalyst-core",
     "crates/catalyst-optimizer",
+    "crates/catalyst-sql",
     "crates/catalyst-cli",
 ]
 
@@ -15,3 +16,5 @@ license = "MIT"
 [workspace.dependencies]
 catalyst-core = { path = "crates/catalyst-core" }
 catalyst-optimizer = { path = "crates/catalyst-optimizer" }
+catalyst-sql = { path = "crates/catalyst-sql" }
+sqlparser = "0.64"
