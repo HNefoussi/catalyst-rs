@@ -1,5 +1,8 @@
 use catalyst_core::{DataType, Expr, Field, LogicalPlan, Schema, TreeNode};
 use catalyst_optimizer::Optimizer;
+use catalyst_sql::{parse, Catalog};
+
+const DEMO_SQL: &str = "SELECT name, age FROM users WHERE age > 25";
 
 fn users_schema() -> Schema {
     Schema::new(vec![
@@ -9,17 +12,32 @@ fn users_schema() -> Schema {
     ])
 }
 
-fn demo_plan() -> LogicalPlan {
-    LogicalPlan::scan("users", users_schema())
-        .filter(Expr::col("age").gt(Expr::lit(25)))
-        .project(vec![Expr::col("name"), Expr::col("age")])
+fn catalog() -> Catalog {
+    Catalog::new().with_table("users", users_schema())
 }
 
 fn main() {
-    let plan = demo_plan();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let sql = if args.is_empty() {
+        DEMO_SQL.to_string()
+    } else {
+        args.join(" ")
+    };
 
-    println!("Catalyst-RS · Phase 1");
+    println!("Catalyst-RS · Phase 2");
     println!("=====================\n");
+
+    println!("SQL");
+    println!("---");
+    println!("{sql}\n");
+
+    let plan = match parse(&sql, &catalog()) {
+        Ok(plan) => plan,
+        Err(error) => {
+            eprintln!("SQL error: {error}");
+            std::process::exit(1);
+        }
+    };
 
     println!("Logical plan");
     println!("------------");
@@ -29,7 +47,7 @@ fn main() {
     println!("----------");
     println!("{}\n", plan.tree_string());
 
-    let output_schema = plan.schema().expect("the demo plan should be valid");
+    let output_schema = plan.schema().expect("the parsed plan should be valid");
     println!("Output schema");
     println!("-------------");
     println!("{output_schema}\n");
@@ -77,5 +95,5 @@ fn main() {
     println!("Rules registered : {}", optimizer.rule_names().len());
     println!("Rules applied    : {}", result.applied.len());
     println!("Iterations       : {}", result.iterations);
-    println!("Next step        : add rules in Phase 2");
+    println!("Next step        : add rules in Phase 3");
 }

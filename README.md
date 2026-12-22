@@ -6,7 +6,7 @@ Catalyst-RS is a learning-driven systems project that rebuilds the core ideas be
 
 The project is intentionally modular. Every layer has a small, explicit API so that new operators, expressions, rules, and execution strategies can be added without rewriting the engine.
 
-**Phase 1 — Foundation and core abstractions is complete.**
+**Phase 1 — Foundation and core abstractions is complete. Phase 2 — SQL frontend is underway:** [`sqlparser`](https://docs.rs/sqlparser/latest/sqlparser/) produces the AST and `catalyst-sql` lowers it into validated logical plans. Rule-based optimization (Phase 3) is next; see the [roadmap](ROADMAP.md) for the remaining work.
 
 ```text
 Project: [name, age]
@@ -30,7 +30,7 @@ Scan: users
 | Plan printer | ✅ | Human-readable logical-plan trees |
 | Tests | ✅ | Schema, expression, plan, tree, and optimizer-scaffold coverage |
 
-Phase 1 deliberately does **not** include SQL parsing or concrete optimization rules. The demo plan is constructed with the Rust API; parsing and rules arrive in later phases.
+Phase 1 deliberately excluded SQL parsing and concrete optimization rules. The SQL frontend now arrives in Phase 2 and the CLI demo starts from SQL text; concrete rules remain for Phase 3.
 
 ---
 
@@ -43,8 +43,12 @@ cargo run -p catalyst-cli
 Expected output:
 
 ```text
-Catalyst-RS · Phase 1
+Catalyst-RS · Phase 2
 =====================
+
+SQL
+---
+SELECT name, age FROM users WHERE age > 25
 
 Logical plan
 ------------
@@ -88,7 +92,7 @@ Optimizer scaffold
 Rules registered : 0
 Rules applied    : 0
 Iterations       : 0
-Next step        : add rules in Phase 2
+Next step        : add rules in Phase 3
 ```
 
 ---
@@ -99,10 +103,12 @@ Next step        : add rules in Phase 2
 catalyst-rs/
 ├── crates/
 │   ├── catalyst-core/       # schemas, expressions, logical plans, tree framework
-│   ├── catalyst-optimizer/  # rule engine scaffold (concrete rules arrive in Phase 2)
-│   └── catalyst-cli/        # runnable demo
+│   ├── catalyst-optimizer/  # rule engine scaffold (concrete rules arrive in Phase 3)
+│   ├── catalyst-sql/        # sqlparser AST → LogicalPlan lowering and analysis
+│   └── catalyst-cli/        # runnable SQL demo
 ├── Cargo.toml               # workspace manifest
-└── README.md
+├── README.md                # this file: what exists today
+└── ROADMAP.md               # phases, status, and next steps
 ```
 
 ### `catalyst-core`
@@ -118,11 +124,22 @@ The heart of the project:
 
 ### `catalyst-optimizer`
 
-Defines the `Rule` trait and a fixpoint rule engine. No concrete rules are registered yet; Phase 2 will add Catalyst-inspired rules such as predicate pushdown, constant folding, projection pruning, and boolean simplification.
+Defines the `Rule` trait and a fixpoint rule engine. No concrete rules are registered yet; Phase 3 will add Catalyst-inspired rules such as constant folding, boolean simplification, predicate pushdown, and projection pruning. Track that work in [ROADMAP.md](ROADMAP.md#phase-3--rule-based-optimization).
+
+### `catalyst-sql`
+
+The SQL frontend built on `sqlparser`. `parse(sql, catalog)` handles a
+`SELECT <items> FROM <table> [WHERE <predicate>]` subset, lowers the AST into
+`Expr`/`LogicalPlan`, and validates the result with the core analyzer. A small
+`Catalog` maps table names to schemas; unsupported SQL returns explicit errors
+instead of an incorrect plan.
 
 ### `catalyst-cli`
 
-A small runnable demo that builds a plan, prints it, inspects it programmatically, transforms it, and exercises the optimizer scaffold.
+A small runnable demo that parses SQL, prints the resulting plan, inspects it
+programmatically, transforms it, and exercises the optimizer scaffold. Pass a
+query as arguments to try your own SQL, for example
+`cargo run -p catalyst-cli -- "SELECT * FROM users"`.
 
 ---
 
@@ -239,6 +256,36 @@ trait TreeNode: Sized + Clone {
 
 ---
 
+## SQL frontend
+
+The SQL crate turns SQL text into the same plans the builder API produces:
+
+```rust
+use catalyst_core::{DataType, Field, Schema};
+use catalyst_sql::{parse, Catalog};
+
+let schema = Schema::new(vec![
+    Field::new("id", DataType::Int64),
+    Field::new("name", DataType::Utf8),
+    Field::new("age", DataType::Int32),
+]);
+let catalog = Catalog::new().with_table("users", schema);
+
+let plan = parse("SELECT name FROM users WHERE age > 25", &catalog)?;
+assert_eq!(
+    plan.to_string(),
+    "Project: [name]\n    |\nFilter: age > 25\n    |\nScan: users"
+);
+```
+
+Supported today: column references (including `users.age`), literals, binary
+operators, `AS` aliases, parentheses, and `SELECT *`. Unsupported SQL (JOIN,
+GROUP BY, ORDER BY, functions, and so on) returns `Error::Unsupported` rather
+than a wrong plan. Column resolution and type checking are handled by
+`LogicalPlan::validate()` as in the API path.
+
+---
+
 ## Extending the engine
 
 ### Adding a logical operator
@@ -257,7 +304,9 @@ Because the tree framework is generic, traversal and transformation support come
 2. Handle it in `children`, `with_new_children`, `data_type`, `nullable`, and `output_name`.
 3. Add its display formatting.
 
-### Adding an optimization rule (Phase 2)
+### Adding an optimization rule (Phase 3)
+
+Planned for Phase 3, after the SQL parser; the full checklist is in [ROADMAP.md](ROADMAP.md#phase-3--rule-based-optimization).
 
 Rules are ordinary values that implement `Rule`:
 
@@ -291,20 +340,16 @@ The optimizer applies every rule in order and repeats the batch until the plan r
 
 ---
 
-## Roadmap
+## Roadmap and next steps
 
-- [x] **Phase 1 — Foundation and core abstractions**
-  - Workspace, schema, expressions, logical plans, tree framework, plan printer, tests.
-- [ ] **Phase 2 — SQL parsing and analysis**
-  - Parse SQL into an AST, build logical plans, resolve columns, and validate types.
-- [ ] **Phase 3 — Rule-based optimization**
-  - Predicate pushdown, constant folding, projection pruning, boolean simplification, and rule-batch explain output.
-- [ ] **Phase 4 — Physical planning**
-  - Convert optimized logical plans into physical operators and cost-aware strategies.
-- [ ] **Phase 5 — Query execution**
-  - A small iterator-based execution engine for scans, filters, projections, joins, and aggregates.
-- [ ] **Phase 6 — Adaptive Query Execution**
-  - Runtime statistics, plan re-optimization, and adaptive shuffle/join strategies.
+The maintained roadmap lives in **[ROADMAP.md](ROADMAP.md)**.
+
+- **Done:** Phase 1 — foundation and core abstractions; Phase 2's first slice (`SELECT`/`FROM`/`WHERE` lowering).
+- **In progress:** Phase 2 — add table aliases, confirm numeric-literal typing, improve parser diagnostics, and decide on unary `NOT`/negation.
+- **Next:** Phase 3 — rule-based optimization (constant folding, boolean simplification, predicate pushdown, projection pruning).
+- **Later:** Physical planning, execution, and adaptive query execution.
+
+For the phase-by-phase checklist, scope, and acceptance criteria, start at [ROADMAP.md](ROADMAP.md#phase-overview) or jump straight to the [next step](ROADMAP.md#next-step).
 
 ---
 
@@ -316,7 +361,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all -- --check
 ```
 
-The test suite covers schema resolution, expression type inference and printing, plan schema derivation, plan formatting, tree traversal, tree transformations, arity validation, and the optimizer fixpoint loop.
+The test suite covers schema resolution, expression type inference and printing, plan schema derivation, plan formatting, tree traversal, tree transformations, arity validation, the optimizer fixpoint loop, and SQL lowering/analysis/error handling in `catalyst-sql`.
 
 ---
 

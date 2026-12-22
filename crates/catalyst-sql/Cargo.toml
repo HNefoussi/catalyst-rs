@@ -1,0 +1,11 @@
+[package]
+name = "catalyst-sql"
+description = "SQL parsing and lowering for Catalyst-RS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+catalyst-core.workspace = true
+sqlparser.workspace = true
